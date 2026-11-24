@@ -143,6 +143,41 @@ define <4 x float> @narrow_index(ptr %a, <4 x i32> %x, <4 x i32> %m) {
   ret <4 x float> %v
 }
 
+; InstCombine spells an extension at the index width with shifts or a mask:
+; ashr (shl %x, 32), 30 is sext(trunc %x to i32) * 4, lshr (shl %x, 40), 40
+; the zero extension of the low 24 bits and and %x, 65535 that of the low 16
+; bits. A shift right by more than the shift left isn't an extension.
+; CHECK-LABEL: memory accesses of @extension_by_shifts:
+; CHECK:      address: uniform base ptr %a (scalar, gep), based on root{{$}}
+; CHECK-NEXT:   term: sext trunc to i32 <4 x i64> %x * 4 * 1
+; CHECK:      address: uniform base ptr %a (scalar, gep), based on root{{$}}
+; CHECK-NEXT:   term: zext trunc to i24 <4 x i64> %x * 4
+; CHECK:      address: uniform base ptr %a (scalar, gep), based on root{{$}}
+; CHECK-NEXT:   term: zext trunc to i16 <4 x i64> %x * 4
+; CHECK:      address: uniform base ptr %a (scalar, gep), based on root{{$}}
+; CHECK-NEXT:   term: <4 x i64> %s3 * 4
+define <4 x float> @extension_by_shifts(ptr %a, <4 x i64> %x, <4 x i32> %m) {
+  %l0 = shl <4 x i64> %x, splat (i64 32)
+  %s0 = ashr exact <4 x i64> %l0, splat (i64 30)
+  %p0 = getelementptr i8, ptr %a, <4 x i64> %s0
+  %v0 = call <4 x float> @__pseudo_gather_float(<4 x ptr> %p0, <4 x i32> %m)
+  %l1 = shl <4 x i64> %x, splat (i64 40)
+  %s1 = lshr <4 x i64> %l1, splat (i64 40)
+  %p1 = getelementptr float, ptr %a, <4 x i64> %s1
+  %v1 = call <4 x float> @__pseudo_gather_float(<4 x ptr> %p1, <4 x i32> %m)
+  %s2 = and <4 x i64> %x, splat (i64 65535)
+  %p2 = getelementptr float, ptr %a, <4 x i64> %s2
+  %v2 = call <4 x float> @__pseudo_gather_float(<4 x ptr> %p2, <4 x i32> %m)
+  %l3 = shl <4 x i64> %x, splat (i64 8)
+  %s3 = ashr <4 x i64> %l3, splat (i64 9)
+  %p3 = getelementptr float, ptr %a, <4 x i64> %s3
+  %v3 = call <4 x float> @__pseudo_gather_float(<4 x ptr> %p3, <4 x i32> %m)
+  %r0 = fadd <4 x float> %v0, %v1
+  %r1 = fadd <4 x float> %v2, %v3
+  %r = fadd <4 x float> %r0, %r1
+  ret <4 x float> %r
+}
+
 ; Per-lane pointers have no common base, whatever they are indexed with.
 ; CHECK-LABEL: memory accesses of @per_lane:
 ; CHECK:      address: per-lane base <4 x ptr> %q (argument, gep)

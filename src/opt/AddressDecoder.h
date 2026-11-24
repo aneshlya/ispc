@@ -75,6 +75,12 @@ struct AddressTerm {
         operand and narrow equals it. */
     enum class Extension : uint8_t { None, Sign, Zero, ZeroNonNeg } extension = Extension::None;
     llvm::Value *narrow = nullptr;
+    /** The width of the extended value: index == ext(trunc(narrow, narrowBits))
+        * narrowScale. It is the width of narrow, or less for an extension that
+        InstCombine spelled with shifts or a mask at the index width, like
+        ashr (shl %x, 32), 30, which is sext(trunc %x to i32) * 4. */
+    unsigned narrowBits = 0;
+    llvm::APInt narrowScale;
     /** Bytes per unit of the index, at the index width: the stride of the
         GEP's indexed type, times the constant of a mul or shl at the index
         width that the decoder looked through. */

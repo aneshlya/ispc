@@ -376,6 +376,7 @@ struct Decoder {
         term.index = v;
         term.uniform = uniform;
         term.coefficient = coefficient;
+        term.narrowScale = llvm::APInt(indexBits, 1);
         if (bits < indexBits) {
             // The GEP sign extends a narrower index.
             term.extension = AddressTerm::Extension::Sign;
@@ -391,6 +392,11 @@ struct Decoder {
                 term.extension = cast->hasNonNeg() ? AddressTerm::Extension::ZeroNonNeg : AddressTerm::Extension::Zero;
                 term.narrow = cast->getOperand(0);
             }
+        } else if (llvm::BinaryOperator *bop = llvm::dyn_cast<llvm::BinaryOperator>(v)) {
+            extensionByShifts(bop, term);
+        }
+        if (term.narrow != nullptr && term.narrowBits == 0) {
+            term.narrowBits = term.narrow->getType()->getScalarSizeInBits();
         }
         // A term of a zero stride adds nothing; it is read, as any other,
         // but not kept.
@@ -398,6 +404,43 @@ struct Decoder {
             result.terms.push_back(term);
         }
         return true;
+    }
+
+    /** An extension that InstCombine spells at the index width: ashr or lshr
+        (shl x, s1), s2 with s2 <= s1 is the sign or zero extension of the low
+        indexBits - s1 bits of x, times 2^(s1 - s2); and x, 2^n - 1 is the
+        zero extension of its low n bits. */
+    void extensionByShifts(llvm::BinaryOperator *bop, AddressTerm &term) {
+        llvm::ConstantInt *c = lConstantSplat(bop->getOperand(1));
+        if (c == nullptr) {
+            return;
+        }
+        if (bop->getOpcode() == llvm::Instruction::And) {
+            const llvm::APInt &mask = c->getValue();
+            if (mask.isMask() && mask.countr_one() < indexBits) {
+                term.extension = AddressTerm::Extension::Zero;
+                term.narrow = bop->getOperand(0);
+                term.narrowBits = mask.countr_one();
+            }
+            return;
+        }
+        if (bop->getOpcode() != llvm::Instruction::AShr && bop->getOpcode() != llvm::Instruction::LShr) {
+            return;
+        }
+        llvm::BinaryOperator *shl = llvm::dyn_cast<llvm::BinaryOperator>(bop->getOperand(0));
+        llvm::ConstantInt *c1 = shl == nullptr ? nullptr : lConstantSplat(shl->getOperand(1));
+        if (shl == nullptr || shl->getOpcode() != llvm::Instruction::Shl || c1 == nullptr) {
+            return;
+        }
+        uint64_t s1 = c1->getZExtValue(), s2 = c->getZExtValue();
+        if (s1 == 0 || s1 >= indexBits || s2 > s1) {
+            return;
+        }
+        term.extension =
+            bop->getOpcode() == llvm::Instruction::AShr ? AddressTerm::Extension::Sign : AddressTerm::Extension::Zero;
+        term.narrow = shl->getOperand(0);
+        term.narrowBits = indexBits - s1;
+        term.narrowScale = llvm::APInt::getOneBitSet(indexBits, s1 - s2);
     }
 
     static llvm::ConstantInt *lConstantSplat(llvm::Value *v) {
@@ -647,7 +690,13 @@ void AddressDecode::print(llvm::raw_ostream &os) const {
     os << "\n";
     for (const AddressTerm &term : terms) {
         os << "    term: " << (term.uniform ? "uniform " : "") << lExtensionName(term.extension);
+        if (term.narrow != nullptr && term.narrowBits != term.narrow->getType()->getScalarSizeInBits()) {
+            os << "trunc to i" << term.narrowBits << " ";
+        }
         (term.narrow != nullptr ? term.narrow : term.index)->printAsOperand(os, /*PrintType=*/true);
+        if (term.narrow != nullptr && !term.narrowScale.isOne()) {
+            os << " * " << term.narrowScale.getSExtValue();
+        }
         os << " * " << term.coefficient.getSExtValue() << "\n";
     }
     os << "    lanes:";

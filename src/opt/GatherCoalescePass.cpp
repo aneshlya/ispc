@@ -727,16 +727,18 @@ static llvm::Value *lComputeBasePtr(llvm::CallInst *gatherInst, llvm::Type *base
     Assert(variable != nullptr);
     // The offset is computed as the lowering computes it (__gather_elt32_*
     // and __gather_elt64_*): the offset and the signed scale are sign
-    // extended to the pointer width before they are multiplied.
+    // extended to the pointer width before they are multiplied. A 64-bit
+    // offset on a 32-bit target is truncated: the address wraps at the
+    // pointer width.
     const llvm::DataLayout &DL = gatherInst->getModule()->getDataLayout();
     llvm::Type *wideType = DL.getIndexType(basePtr->getType());
     if (variable->getType() != wideType) {
-        variable =
-            new llvm::SExtInst(variable, wideType, "offset_wide", ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+        variable = llvm::CastInst::CreateIntegerCast(variable, wideType, /*isSigned=*/true, "offset_wide",
+                                                     ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
     }
     if (offsetScale->getType() != wideType) {
-        offsetScale =
-            new llvm::SExtInst(offsetScale, wideType, "scale_wide", ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
+        offsetScale = llvm::CastInst::CreateIntegerCast(offsetScale, wideType, /*isSigned=*/true, "scale_wide",
+                                                        ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));
     }
     llvm::Value *offset = llvm::BinaryOperator::Create(llvm::Instruction::Mul, variable, offsetScale, "offset",
                                                        ISPC_INSERTION_POINT_INSTRUCTION(insertBefore));

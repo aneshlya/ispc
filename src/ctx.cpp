@@ -4374,6 +4374,12 @@ llvm::Value *FunctionEmitContext::FoldLaneOffsets(llvm::Value *ptr, uint64_t lan
     }
     const llvm::DataLayout *DL = g->target->getDataLayout();
     uint64_t h = DL->getTypeAllocSize(gep->getSourceElementType()).getFixedValue();
+    // Only the split shape, whose element is a hardware scale: an element of
+    // 2^31 bytes or more is a GEP over the whole element with the product at
+    // 64 bits, which a 32-bit product would wrap.
+    if (h > 8) {
+        return nullptr;
+    }
     uint64_t gcd = std::gcd(std::gcd(h, laneBytes), memberBytes);
     uint64_t step = gcd % 8 == 0 ? 8 : gcd % 4 == 0 ? 4 : gcd % 2 == 0 ? 2 : 1;
     int width = g->target->getVectorWidth();

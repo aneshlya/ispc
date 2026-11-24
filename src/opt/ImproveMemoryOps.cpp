@@ -611,9 +611,11 @@ static uint64_t lLargestHardwareScale(const llvm::APInt &c) {
       form, or into the base of a base-offset form if they are the same in
       every lane, or into its offsets otherwise.
     No 32-bit product or sum is formed: it could wrap where the address
-    doesn't. */
-static std::optional<MemoryPlan> lPlanDecodedBasedForm(const MemoryAccess &access, const AddressDecode &decode,
-                                                       MemoryOpKey replacement) {
+    doesn't.
+    The plan's values are emitted before the call with builder. */
+using PlanBuilder = llvm::IRBuilder<llvm::ConstantFolder, llvm::IRBuilderCallbackInserter>;
+static std::optional<MemoryPlan> lBuildDecodedBasedForm(const MemoryAccess &access, const AddressDecode &decode,
+                                                        MemoryOpKey replacement, PlanBuilder &builder) {
     llvm::CallInst *callInst = access.call;
     llvm::Module *M = callInst->getModule();
     const bool native = replacement.form == MemoryOpForm::BaseOffsets;
@@ -623,13 +625,14 @@ static std::optional<MemoryPlan> lPlanDecodedBasedForm(const MemoryAccess &acces
     }
     MemoryOpKey narrowed = replacement;
     narrowed.offsetBits = 32;
+    // The function of the width the plan takes must be declared; a late run
+    // may find only one of the two, after GlobalDCE.
     llvm::Function *wideFunc = GetMemoryOpFunction(M, replacement);
     llvm::Function *narrowFunc = GetMemoryOpFunction(M, narrowed);
-    if (wideFunc == nullptr) {
+    if (wideFunc == nullptr && narrowFunc == nullptr) {
         return std::nullopt;
     }
 
-    llvm::IRBuilder<> builder(callInst);
     llvm::IntegerType *wideType = builder.getIntNTy(bits);
     llvm::IntegerType *i32 = builder.getInt32Ty();
     const unsigned lanes = decode.laneCount();
@@ -684,8 +687,12 @@ static std::optional<MemoryPlan> lPlanDecodedBasedForm(const MemoryAccess &acces
 
     MemoryPlan plan(PlanShape::BasedForm, "gs-to-based");
     plan.base = base;
-    auto finish = [&](bool narrow, llvm::Value *offsets, uint64_t scale, llvm::Value *delta) {
+    auto finish = [&](bool narrow, llvm::Value *offsets, uint64_t scale,
+                      llvm::Value *delta) -> std::optional<MemoryPlan> {
         plan.function = narrow ? narrowFunc : wideFunc;
+        if (plan.function == nullptr) {
+            return std::nullopt;
+        }
         plan.op = LookupMemoryOp(plan.function->getName());
         plan.offsets = offsets;
         plan.scale = LLVMInt32((int32_t)scale);
@@ -803,6 +810,25 @@ static std::optional<MemoryPlan> lPlanDecodedBasedForm(const MemoryAccess &acces
     return finish(false, sum, 1, wideLanes);
 }
 
+/** The plan of lBuildDecodedBasedForm(). A plan it rejects leaves the IR as
+    it was: the instructions it emitted are erased, as SCEVExpanderCleaner
+    does in LLVM, since the decision is only made after they are emitted. */
+static std::optional<MemoryPlan> lPlanDecodedBasedForm(const MemoryAccess &access, const AddressDecode &decode,
+                                                       MemoryOpKey replacement) {
+    llvm::SmallVector<llvm::Instruction *, 16> emitted;
+    PlanBuilder builder(access.call->getContext(), llvm::ConstantFolder(),
+                        llvm::IRBuilderCallbackInserter([&](llvm::Instruction *inst) { emitted.push_back(inst); }));
+    builder.SetInsertPoint(access.call);
+    std::optional<MemoryPlan> plan = lBuildDecodedBasedForm(access, decode, replacement, builder);
+    if (!plan) {
+        // In reverse order, so that each one is erased after its users.
+        for (llvm::Instruction *inst : llvm::reverse(emitted)) {
+            inst->eraseFromParent();
+        }
+    }
+    return plan;
+}
+
 /** The based form of a general pseudo gather or scatter: a uniform base and
     offsets recovered from the addresses, with a scale of 2, 4 or 8 divided
     out of the offsets and, for the factored form, the constant part of the
@@ -833,16 +859,6 @@ static std::optional<MemoryPlan> lPlanBasedForm(const MemoryAccess &access) {
     replacement.offsetBits = DL.getPointerSizeInBits(access.addresses()->getType()->getPointerAddressSpace());
     MemoryOpKey narrowed = replacement;
     narrowed.offsetBits = 32;
-    llvm::Module *M = callInst->getModule();
-    llvm::Function *gatherScatterFunc = GetMemoryOpFunction(M, replacement);
-    if (gatherScatterFunc == nullptr || (g->opt.force32BitAddressing && GetMemoryOpFunction(M, narrowed) == nullptr)) {
-        // The replacement function this conversion may select is not
-        // declared in this module (the frontend always declares them; only
-        // hand-written IR lacks them). Which of the two widths is used is
-        // only known after the recipe is materialized, so both must be
-        // present rather than mutating the IR and then giving up.
-        return std::nullopt;
-    }
 
     // The addresses as the GEPs state them: a uniform base gives the based
     // form directly, per-lane pointers have none. Only pointers made from
@@ -859,6 +875,16 @@ static std::optional<MemoryPlan> lPlanBasedForm(const MemoryAccess &access) {
         return lPlanDecodedBasedForm(access, *decode, replacement);
     }
     if (decode->base != AddressBase::Integer || decode->viaGEP) {
+        return std::nullopt;
+    }
+    llvm::Module *M = callInst->getModule();
+    llvm::Function *gatherScatterFunc = GetMemoryOpFunction(M, replacement);
+    if (gatherScatterFunc == nullptr || (g->opt.force32BitAddressing && GetMemoryOpFunction(M, narrowed) == nullptr)) {
+        // The replacement function this conversion may select is not
+        // declared in this module (hand-written IR, or a late run after
+        // GlobalDCE removed an unused declaration). Which of the two widths
+        // is used is only known after the recipe is materialized, so both
+        // must be present rather than mutating the IR and then giving up.
         return std::nullopt;
     }
 

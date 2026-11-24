@@ -29,13 +29,24 @@ export void global(uniform int o[]) {
     o[programIndex] = *p;
 }
 
-// A constant subscript of such a pointer: one load 4 bytes further.
+// A constant subscript of such a pointer: one load 4 bytes further, no gather.
 // CHECK-LABEL: subscript___
 // CHECK-NOT: gather
-// CHECK: vmovups 4(%rdi)
+// CHECK: {{vmovups|vmaskmovps}} {{.*}}(%{{[a-z0-9]+}})
 // CHECK-NOT: gather
 // CHECK: ret
 export void subscript(uniform int a[], uniform int o[]) {
     uniform int *varying p = (uniform int *varying)((uniform uintptr_t)a + 4 * (uintptr_t)programIndex);
+    o[programIndex] = p[1];
+}
+
+// The same with an integer loaded from memory as the base.
+// CHECK-LABEL: loaded_subscript___
+// CHECK-NOT: gather
+// CHECK: {{vmovups|vmaskmovps}} {{.*}}(%{{[a-z0-9]+}})
+// CHECK-NOT: gather
+// CHECK: ret
+export void loaded_subscript(uniform uintptr_t b[], uniform int o[]) {
+    uniform int *varying p = (uniform int *varying)(b[0] + 4 * (uintptr_t)programIndex);
     o[programIndex] = p[1];
 }

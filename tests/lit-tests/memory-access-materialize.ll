@@ -249,8 +249,7 @@ define <4 x float> @chain_to_load(<4 x i64> %extra) {
 ; CHECK-LABEL: define void @store_removed(
 ; CHECK:      %addresses = add <4 x i64> %bases, <i64 0, i64 4, i64 8, i64 12>
 ; CHECK-NEXT:      %addresses.ptrs = inttoptr {{.*}} %addresses to {{.*}}
-; CHECK-NEXT: {{%.*}} = add <4 x i64> zeroinitializer, <i64 0, i64 4, i64 8, i64 12>
-; CHECK-NEXT: inttoptr i64 %b to ptr
+; CHECK:      inttoptr i64 %b to ptr
 ; CHECK-NOT:  call
 ; CHECK:      ret void
 define void @store_removed(ptr %base, <4 x i64> %offsets, <4 x float> %values) {

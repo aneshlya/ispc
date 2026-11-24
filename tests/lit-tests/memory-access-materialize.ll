@@ -10,9 +10,11 @@
 ; RUN: %{ispc-opt} --target=sse4-i32x4 --addressing=64 --passes=improve-memory-ops %s -o - | FileCheck --check-prefixes=CHECK,A64 %s
 ; REQUIRES: X86_ENABLED
 
-; Integer addresses built from the ptrtoint of @table stay general gathers: a
-; base made of that integer would fold back to @table and give the lanes its
-; provenance (#3983). The other integer bases here are loaded from memory.
+; Integer addresses built from the ptrtoint of @table and offsets that may
+; hold any integer stay general gathers: a base made of that integer would
+; fold back to @table and give the lanes its provenance even if the offsets
+; reach another object (#3983). With constant offsets @table is the base. The
+; other integer bases here are loaded from memory.
 @table = global [16 x float] zeroinitializer
 
 declare <4 x float> @__pseudo_gather_float(<4 x ptr>, <4 x i32>)
@@ -231,9 +233,10 @@ define <4 x i32> @sext_index(ptr %base, <4 x i32> %index, <4 x i32> %mask) {
 ; The revisit chain within one pass invocation: general gather, factored
 ; gather, masked load, then an ordinary load for the all-on mask.
 ; CHECK-LABEL: define <4 x float> @chain_to_load(
-; CHECK: call <4 x float> @__pseudo_gather_{{float|i32}}(
-; CHECK-NOT: base_offsets
-; CHECK: ret <4 x float>
+; CHECK: [[BASE:%.*]] = inttoptr i64 ptrtoint (ptr @table to i64) to ptr
+; CHECK: [[PTR:%.*]] = getelementptr i8, ptr [[BASE]], i{{32|64}} {{.*}}
+; CHECK-NEXT: [[V:%.*]] = load <4 x float>, ptr [[PTR]], align 4
+; CHECK-NEXT: ret <4 x float> [[V]]
 define <4 x float> @chain_to_load(<4 x i64> %extra) {
   %addresses = add <4 x i64> <i64 ptrtoint (ptr @table to i64), i64 add (i64 ptrtoint (ptr @table to i64), i64 4), i64 add (i64 ptrtoint (ptr @table to i64), i64 8), i64 add (i64 ptrtoint (ptr @table to i64), i64 12)>, zeroinitializer
   %addresses.ptrs = inttoptr <4 x i64> %addresses to <4 x ptr>

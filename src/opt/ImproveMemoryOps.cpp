@@ -573,6 +573,39 @@ static bool lOffsetsMayCarryPointers(const BaseOffsetsRecipe &recipe) {
     return false;
 }
 
+/** True when the recovered offsets are computed from constants only, like
+    4 * programIndex: no argument, load, call, phi or other value that could
+    hold the distance to another object. */
+static bool lOffsetsAreConstant(const BaseOffsetsRecipe &recipe) {
+    llvm::SmallVector<llvm::Value *, 16> work;
+    llvm::SmallPtrSet<llvm::Value *, 16> seen;
+    for (const BaseOffsetsRecipe::Term &term : recipe.terms) {
+        work.push_back(term.value);
+    }
+    int budget = 128;
+    while (!work.empty()) {
+        llvm::Value *v = work.pop_back_val();
+        if (!seen.insert(v).second || llvm::isa<llvm::ConstantInt>(v) || llvm::isa<llvm::ConstantDataVector>(v) ||
+            llvm::isa<llvm::ConstantAggregateZero>(v)) {
+            continue;
+        }
+        if (--budget < 0) {
+            return false;
+        }
+        llvm::Instruction *inst = llvm::dyn_cast<llvm::Instruction>(v);
+        if (inst == nullptr ||
+            !(llvm::isa<llvm::BinaryOperator>(inst) || llvm::isa<llvm::CastInst>(inst) ||
+              llvm::isa<llvm::ShuffleVectorInst>(inst) || llvm::isa<llvm::InsertElementInst>(inst)) ||
+            llvm::isa<llvm::PtrToIntInst>(inst)) {
+            return false;
+        }
+        for (llvm::Value *op : inst->operands()) {
+            work.push_back(op);
+        }
+    }
+    return true;
+}
+
 /** Bytes as a constant vector of the given element type, or nullptr if a lane
     doesn't fit it as a signed value. */
 static llvm::Constant *lLaneConstants(llvm::ArrayRef<llvm::APInt> lanes, llvm::IntegerType *type) {
@@ -951,14 +984,19 @@ static std::optional<MemoryPlan> lPlanBasedForm(const MemoryAccess &access) {
     // The query is read-only; the recipe is materialized only once the
     // conversion is accepted, so a general gather/scatter with varying base
     // pointers leaves the IR unchanged and is left as is.
-    // The base is made a pointer again with an inttoptr. It must not be the
-    // ptrtoint of a pointer: LLVM folds inttoptr(ptrtoint p) to p, which gives
-    // the lanes p's provenance even when the integer arithmetic reaches
-    // another object (#3983). An integer loaded from memory has no known
-    // provenance, so it may be the base, unless the offsets may carry a
-    // pointer too.
+    // The base is made a pointer again with an inttoptr of the uniform
+    // integer. An integer loaded from memory has no known provenance, so it
+    // may be the base unless the offsets may carry a pointer too. LLVM folds
+    // inttoptr(ptrtoint p) to p, which gives every lane p's provenance: right
+    // only if the offsets can't take a lane to another object. Any integer
+    // value can, like a distance between two objects passed as an argument
+    // (#3983), so the ptrtoint of a pointer is the base only for offsets made
+    // of constants alone, such as 4 * programIndex.
     std::optional<BaseOffsetsRecipe> recipe = RecoverBaseOffsets(access);
-    if (!recipe || recipe->baseOrigin != BaseOrigin::LoadedInteger || lOffsetsMayCarryPointers(*recipe)) {
+    const bool baseOk =
+        recipe && ((recipe->baseOrigin == BaseOrigin::LoadedInteger && !lOffsetsMayCarryPointers(*recipe)) ||
+                   (recipe->baseOrigin == BaseOrigin::PtrToInt && lOffsetsAreConstant(*recipe)));
+    if (!baseOk) {
         return std::nullopt;
     }
     // The recovered base is a numeric decomposition of the addresses, not a

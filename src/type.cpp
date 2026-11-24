@@ -3227,6 +3227,11 @@ std::vector<llvm::Type *> FunctionType::LLVMFunctionArgTypes(llvm::LLVMContext *
                     argPtr = argPtr->GetWithAddrSpace(AddressSpace::ispc_generic);
                 }
                 castedArgType = argPtr->LLVMType(ctx);
+                // The external ABI passes a varying pointer as a vector of
+                // integers (xe_regcall-1.ispc).
+                if (castedArgType != nullptr && castedArgType->isVectorTy()) {
+                    castedArgType = g->target->getDataLayout()->getIntPtrType(castedArgType);
+                }
             } else if (argType->IsReferenceType()) {
                 const ReferenceType *refPtr = CastType<ReferenceType>(argType);
                 if (refPtr->GetAddressSpace() == AddressSpace::ispc_default) {
@@ -3241,6 +3246,10 @@ std::vector<llvm::Type *> FunctionType::LLVMFunctionArgTypes(llvm::LLVMContext *
         if (g->target->isXeTarget() && IsExternSYCL()) {
             if (argType->IsUniformType()) {
                 castedArgType = argType->GetAsVaryingType()->LLVMType(ctx);
+            }
+            // The SYCL backend vectorizes a pointer as a vector of integers.
+            if (castedArgType != nullptr && castedArgType->isVectorTy() && castedArgType->isPtrOrPtrVectorTy()) {
+                castedArgType = g->target->getDataLayout()->getIntPtrType(castedArgType);
             }
         }
 
@@ -3301,6 +3310,9 @@ llvm::FunctionType *FunctionType::LLVMFunctionType(llvm::LLVMContext *ctx, bool 
     if (g->target->isXeTarget() && IsExternSYCL()) {
         if (!retType->IsVoidType() && retType->IsUniformType()) {
             llvmReturnType = retType->GetAsVaryingType()->LLVMType(ctx);
+        }
+        if (llvmReturnType != nullptr && llvmReturnType->isVectorTy() && llvmReturnType->isPtrOrPtrVectorTy()) {
+            llvmReturnType = g->target->getDataLayout()->getIntPtrType(llvmReturnType);
         }
     }
     if (llvmReturnType == nullptr) {

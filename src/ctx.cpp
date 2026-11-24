@@ -4342,6 +4342,18 @@ llvm::Value *FunctionEmitContext::XeUpdateAddrSpaceForParam(llvm::Value *val, co
     if (fType->getFunctionNumParams() >= paramIndex) {
         // We need to check addrspace for arguments with pointer type only
         llvm::Type *paramType = fType->getFunctionParamType(paramIndex);
+        // A varying pointer that the external ABI passes as integers.
+        if (val->getType()->isVectorTy() && paramType->isVectorTy() &&
+            val->getType()->isPtrOrPtrVectorTy() != paramType->isPtrOrPtrVectorTy()) {
+            llvm::Instruction::CastOps op =
+                val->getType()->isPtrOrPtrVectorTy() ? llvm::Instruction::PtrToInt : llvm::Instruction::IntToPtr;
+            llvm::Instruction *pos = atEntryBlock ? allocaBlock->getTerminator() : nullptr;
+            if (pos != nullptr) {
+                return llvm::CastInst::Create(op, val, paramType, val->getName() + "__cast",
+                                              ISPC_INSERTION_POINT_INSTRUCTION(pos));
+            }
+            return CastInst(op, val, paramType, val->getName() + "__cast");
+        }
         if (val->getType()->isVectorTy() && val->getType()->getScalarType()->isPointerTy() && paramType->isVectorTy() &&
             paramType->getScalarType()->isPointerTy()) {
             // A varying pointer: cast the vector of pointers.
@@ -4433,11 +4445,21 @@ llvm::Value *FunctionEmitContext::InvokeSyclInst(llvm::Value *func, const Functi
                 argCast = BroadcastValue(argCast, typecast, argCast->getName() + "_broadcast");
             }
         }
+        // The SYCL backend takes a vector of pointers as integers.
+        if (g->target->isXeTarget() && funcType->IsExternSYCL() && argCast->getType()->isVectorTy() &&
+            argCast->getType()->isPtrOrPtrVectorTy()) {
+            argCast = PtrToIntInst(argCast, g->target->getDataLayout()->getIntPtrType(argCast->getType()));
+        }
         argsFinal.push_back(argCast);
     }
 
     llvm::Value *callResult = CallInst(func, funcType, argsFinal, returnType->IsVoidType() ? "" : "calltmp");
     if (returnType->IsVoidType() == false) {
+        // A vector of pointers comes back as integers.
+        llvm::Type *llvmReturnType = returnType->LLVMType(g->ctx);
+        if (callResult != nullptr && llvmReturnType->isVectorTy() && llvmReturnType->isPtrOrPtrVectorTy()) {
+            callResult = IntToPtrInst(callResult, llvmReturnType);
+        }
         StoreInst(callResult, resultPtrInfo);
     }
 #if 0

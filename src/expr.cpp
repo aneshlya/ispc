@@ -1906,8 +1906,10 @@ static llvm::Value *lEmitBinaryPointerArith(BinaryExpr::Op op, llvm::Value *valu
                 ctx->BinaryOperator(llvm::Instruction::Sub, value0, value1, type0, WrapSemantics::None, "ptr_diff");
 
             // Now divide by the size of the type that the pointer
-            // points to in order to return the difference in elements.
-            llvm::Type *llvmElementType = ptrType->GetBaseType()->LLVMType(g->ctx);
+            // points to in order to return the difference in elements: its
+            // size in memory, by which pointer addition steps (a varying
+            // bool is stored as one byte per lane).
+            llvm::Type *llvmElementType = ptrType->GetBaseType()->LLVMStorageType(g->ctx);
             llvm::Value *size = g->target->SizeOf(llvmElementType, ctx->GetCurrentBasicBlock());
             if (ptrType->IsVaryingType()) {
                 size = ctx->SmearUniform(size);
@@ -5224,6 +5226,14 @@ static llvm::Value *lAddVaryingOffsetsIfNeeded(FunctionEmitContext *ctx, llvm::V
     // gather or scatter of it finds the lane's parts.
     if (const PointerType *bpt = CastType<PointerType>(baseType); bpt != nullptr && bpt->IsSlice()) {
         return ptr;
+    }
+
+    // With 32-bit addressing, the lane offsets join the 32-bit index of the
+    // element when ptr was just computed from it.
+    const Type *uniformBase = baseType->GetAsUniformType();
+    uint64_t laneBytes = g->target->getDataLayout()->getTypeStoreSize(uniformBase->LLVMStorageType(g->ctx));
+    if (llvm::Value *folded = ctx->FoldLaneOffsets(ptr, laneBytes)) {
+        return folded;
     }
 
     // Onward: compute the per lane offsets.

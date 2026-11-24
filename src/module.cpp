@@ -17,7 +17,6 @@
 #include "ispc_version.h"
 #include "llvmutil.h"
 #include "opt.h"
-#include "opt/LowerVaryingGEPs.h"
 #include "stmt.h"
 #include "sym.h"
 #include "type.h"
@@ -438,9 +437,6 @@ int Module::CompileFile() {
     }
 
     debugDumpModule(module, "GenerateIR", pre_stage++);
-    // The optimizer expects varying addresses as integers for now. After the
-    // dump, which shows the vectors of pointers that the frontend emits.
-    LowerVaryingGEPs(*module);
 
     if (!g->genStdlib) {
         llvm::TimeTraceScope TimeScope("DefineStdlib");
@@ -469,13 +465,12 @@ int Module::CompileFile() {
     if (!g->genStdlib) {
         llvm::TimeTraceScope TimeScope("Optimize");
         if (errorCount == 0) {
-            // The optimizer expects varying addresses as integers, also in
-            // globals: a load of integers from a vector of pointers isn't
-            // folded. Also before the outputs are written, and in a
-            // multi-target compilation before the initializers are moved to
-            // the dispatch module.
-            LLVMStorePointerVectorGlobalsAsIntegers(module);
             Optimize(module, g->opt.level);
+            // Once the loads from the globals are optimized: LLVM doesn't
+            // fold a load of pointers from a vector of integers. Before the
+            // outputs are written; in a multi-target compilation also before
+            // the initializers are moved to the dispatch module.
+            LLVMStorePointerVectorGlobalsAsIntegers(module);
         }
     }
 

@@ -491,6 +491,11 @@ class FunctionEmitContext {
     llvm::Value *GetElementPtrInst(llvm::Value *basePtr, llvm::Value *index0, llvm::Value *index1, const Type *ptrType,
                                    const Type *index0Type, const Type *index1Type, const llvm::Twine &name = "");
 
+    /** Returns ptr + <0, 1, ...> * laneBytes as one GEP with a 32-bit index when
+        ptr is the GEP that applyVaryingGEP() just made with 32-bit
+        addressing, nullptr otherwise. */
+    llvm::Value *FoldLaneOffsets(llvm::Value *ptr, uint64_t laneBytes);
+
     /** The addresses of the pointers and of the offsets of the slice pointers
         that ptr points to in each lane: of uniform slice pointers, or of the
         lane's parts of a varying slice pointer when varyingElement. */

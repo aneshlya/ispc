@@ -877,6 +877,21 @@ static std::optional<MemoryPlan> lPlanBasedForm(const MemoryAccess &access) {
     if (decode->base != AddressBase::Integer || decode->viaGEP) {
         return std::nullopt;
     }
+    // Every lane of inttoptr(splat(u)) is the same pointer, inttoptr(u):
+    // a uniform base with no offsets, whatever u is derived from.
+    llvm::Operator *intToPtr = llvm::dyn_cast<llvm::Operator>(decode->root);
+    llvm::Value *uniformInt = intToPtr != nullptr && intToPtr->getOpcode() == llvm::Instruction::IntToPtr
+                                  ? llvm::getSplatValue(intToPtr->getOperand(0))
+                                  : nullptr;
+    if (uniformInt != nullptr && decode->terms.empty() && decode->laneOffsetsEqual()) {
+        AddressDecode uniform = *decode;
+        uniform.base = AddressBase::Uniform;
+        uniform.root = new llvm::IntToPtrInst(uniformInt, decode->root->getType()->getScalarType(),
+                                              llvm::Twine(uniformInt->getName()) + "_to_ptr",
+                                              ISPC_INSERTION_POINT_INSTRUCTION(callInst));
+        return lPlanDecodedBasedForm(access, uniform, replacement);
+    }
+
     llvm::Module *M = callInst->getModule();
     llvm::Function *gatherScatterFunc = GetMemoryOpFunction(M, replacement);
     if (gatherScatterFunc == nullptr || (g->opt.force32BitAddressing && GetMemoryOpFunction(M, narrowed) == nullptr)) {

@@ -21,11 +21,16 @@ void *varying gnull;
 void *varying garr[2] = {0, 0};
 uniform S gs = {0, 1};
 void *varying gx = (void *)&x;
+__attribute__((aligned(8))) extern void *varying gext;
+export uniform int lowbits() { return (uniform int64)&gext & 31; }
 
 // IR: @gnull = global <8 x i64> zeroinitializer
 // IR: @garr = global [2 x <8 x i64>] zeroinitializer
 // IR: @gs = global { <8 x i64>, i32 } { <8 x i64> zeroinitializer, i32 1 }
 // IR: @gx = global <8 x i64> <i64 ptrtoint (ptr @x to i64),
+// An extern declaration keeps its alignment, which says what may be assumed
+// of the address.
+// IR: @gext = external global <8 x i64>, align 8{{$}}
 
 // The dispatch object of a multi-target compilation defines them.
 // MULTI-DAG: {{[BDb]}} gnull

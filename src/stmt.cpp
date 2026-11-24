@@ -4349,10 +4349,9 @@ void DeleteStmt::EmitCode(FunctionEmitContext *ctx) const {
 
         ctx->CallInst(func, nullptr, exprValue, "");
     } else {
-        // Varying pointers are arrays of ints, and __delete_varying()
-        // takes a vector of i64s (even for 32-bit targets).  Therefore, we
-        // only need to extend to 64-bit values on 32-bit targets before
-        // calling it.
+        // __delete_varying() takes a vector of i64s (even for 32-bit
+        // targets): convert the pointers to integers and extend them to
+        // 64-bit values on 32-bit targets.
         llvm::Function *func = nullptr;
         if (g->target->is32Bit()) {
             func = m->module->getFunction(builtin::__delete_varying_32rt);
@@ -4360,6 +4359,7 @@ void DeleteStmt::EmitCode(FunctionEmitContext *ctx) const {
             func = m->module->getFunction(builtin::__delete_varying_64rt);
         }
         AssertPos(pos, func != nullptr);
+        exprValue = ctx->PtrToIntInst(exprValue, "ptr_to_int");
         if (g->target->is32Bit()) {
             exprValue = ctx->ZExtInst(exprValue, LLVMTypes::Int64VectorType, "ptr_to_64");
         }

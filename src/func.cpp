@@ -630,6 +630,11 @@ void Function::emitCode(FunctionEmitContext *ctx, llvm::Function *function, Sour
             }
 
             llvm::Type *type = T->LLVMType(&fContext);
+            // A vector of pointers has no primitive size: it has the size of
+            // the vector of pointer-sized integers.
+            if (type->isVectorTy() && type->getScalarType()->isPointerTy()) {
+                type = g->target->getDataLayout()->getIntPtrType(type);
+            }
             unsigned bytes = type->getScalarSizeInBits() / 8;
             if (bytes != 0) {
                 offset = llvm::alignTo(offset, bytes);

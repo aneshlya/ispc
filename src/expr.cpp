@@ -2000,8 +2000,29 @@ static llvm::Value *lEmitBinaryCmp(BinaryExpr::Op op, llvm::Value *e0Val, llvm::
     llvm::CmpInst::Predicate pred = lBinaryExprCmpOpPred(op, isFloatOp, isUnsignedOp);
     const char *opName = lBinaryExprOpName(op);
 
-    llvm::Value *cmp = ctx->CmpInst(isFloatOp ? llvm::Instruction::FCmp : llvm::Instruction::ICmp, pred, e0Val, e1Val,
-                                    (((llvm::Twine(opName) + "_") + e0Val->getName()) + "_") + e1Val->getName());
+    llvm::Value *cmp = nullptr;
+    if (e0Val->getType()->isStructTy()) {
+        // Slice pointers: a pointer and an offset, compared in that order.
+        llvm::Value *p0 = ctx->ExtractInst(e0Val, 0), *p1 = ctx->ExtractInst(e1Val, 0);
+        llvm::Value *o0 = ctx->ExtractInst(e0Val, 1), *o1 = ctx->ExtractInst(e1Val, 1);
+        llvm::Value *ptrs = ctx->CmpInst(llvm::Instruction::ICmp, pred, p0, p1, "slice_ptr_cmp");
+        llvm::Value *offsets = ctx->CmpInst(llvm::Instruction::ICmp, pred, o0, o1, "slice_offset_cmp");
+        if (pred == llvm::CmpInst::ICMP_EQ) {
+            cmp = ctx->BinaryOperator(llvm::Instruction::And, ptrs, offsets, nullptr, WrapSemantics::None, opName);
+        } else if (pred == llvm::CmpInst::ICMP_NE) {
+            cmp = ctx->BinaryOperator(llvm::Instruction::Or, ptrs, offsets, nullptr, WrapSemantics::None, opName);
+        } else {
+            llvm::Value *strict = ctx->CmpInst(llvm::Instruction::ICmp, llvm::CmpInst::getStrictPredicate(pred), p0, p1,
+                                               "slice_ptr_strict");
+            llvm::Value *same = ctx->CmpInst(llvm::Instruction::ICmp, llvm::CmpInst::ICMP_EQ, p0, p1, "slice_ptr_eq");
+            llvm::Value *tie =
+                ctx->BinaryOperator(llvm::Instruction::And, same, offsets, nullptr, WrapSemantics::None, "slice_tie");
+            cmp = ctx->BinaryOperator(llvm::Instruction::Or, strict, tie, nullptr, WrapSemantics::None, opName);
+        }
+    } else {
+        cmp = ctx->CmpInst(isFloatOp ? llvm::Instruction::FCmp : llvm::Instruction::ICmp, pred, e0Val, e1Val,
+                           (((llvm::Twine(opName) + "_") + e0Val->getName()) + "_") + e1Val->getName());
+    }
     // This is a little ugly: CmpInst returns i1 values, but we use vectors
     // of i32s for varying bool values; type convert the result here if
     // needed.
@@ -5103,6 +5124,12 @@ static llvm::Value *lAddVaryingOffsetsIfNeeded(FunctionEmitContext *ctx, llvm::V
 
     // must be indexing into varying atomic, enum, or pointer types
     if (Type::IsBasicType(baseType) == false) {
+        return ptr;
+    }
+
+    // A varying slice pointer isn't stored as a vector of uniform ones; the
+    // gather or scatter of it finds the lane's parts.
+    if (const PointerType *bpt = CastType<PointerType>(baseType); bpt != nullptr && bpt->IsSlice()) {
         return ptr;
     }
 

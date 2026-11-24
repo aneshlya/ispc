@@ -28,3 +28,14 @@ export void global(uniform int o[]) {
     uniform int *varying p = (uniform int *varying)((uniform uintptr_t)&ga[0] + 4 * (uintptr_t)programIndex);
     o[programIndex] = *p;
 }
+
+// A constant subscript of such a pointer: one load 4 bytes further.
+// CHECK-LABEL: subscript___
+// CHECK-NOT: gather
+// CHECK: vmovups 4(%rdi)
+// CHECK-NOT: gather
+// CHECK: ret
+export void subscript(uniform int a[], uniform int o[]) {
+    uniform int *varying p = (uniform int *varying)((uniform uintptr_t)a + 4 * (uintptr_t)programIndex);
+    o[programIndex] = p[1];
+}

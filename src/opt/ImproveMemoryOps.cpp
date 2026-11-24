@@ -746,6 +746,45 @@ static std::optional<MemoryPlan> lBuildDecodedBasedForm(const MemoryAccess &acce
             if (narrowOK && narrowC.getSExtValue() == (int64_t)lLargestHardwareScale(narrowC) && zeroLanes()) {
                 return finish(bits != 32, narrow, narrowC.getZExtValue(), nullptr);
             }
+            // 32-bit offsets narrow * (c / s) + lanes / s with the scale s,
+            // when the known range of the narrow value proves that every
+            // lane's sum fits in 32 bits, like 32 * i + 4 * lane for an
+            // 8-bit i.
+            if (narrowOK && !zeroLanes()) {
+                uint64_t s = lLargestHardwareScale(narrowC);
+                for (const llvm::APInt &lane : laneOffsets) {
+                    while (s > 1 && lane.srem((int64_t)s) != 0) {
+                        s /= 2;
+                    }
+                }
+                // The range from the sign bits of the value: a sign or zero
+                // extension of a narrower value, shifted left, has as many.
+                // At 128 bits, where the products of 32- and 64-bit values
+                // can't wrap.
+                const unsigned signBits = llvm::ComputeNumSignBits(narrow, M->getDataLayout());
+                auto wide = [](int64_t v) { return llvm::APInt(128, (uint64_t)v, /*isSigned=*/true); };
+                const llvm::APInt lo = -llvm::APInt::getOneBitSet(128, 32 - signBits);
+                const llvm::APInt hi = llvm::APInt::getOneBitSet(128, 32 - signBits) - 1;
+                const llvm::APInt coef = wide(narrowC.getSExtValue() / (int64_t)s);
+                bool fits = (lo * coef).isSignedIntN(32) && (hi * coef).isSignedIntN(32);
+                llvm::SmallVector<llvm::APInt, ISPC_MAX_NVEC> scaled;
+                for (const llvm::APInt &lane : laneOffsets) {
+                    const llvm::APInt l = wide(lane.getSExtValue() / (int64_t)s);
+                    fits &= (lo * coef + l).isSignedIntN(32) && (hi * coef + l).isSignedIntN(32);
+                    scaled.push_back(lane.sdiv((int64_t)s));
+                }
+                if (fits) {
+                    llvm::Value *offsets = narrow;
+                    if (!coef.isOne()) {
+                        offsets =
+                            builder.CreateMul(offsets, llvm::ConstantInt::get(offsets->getType(), coef.getSExtValue()),
+                                              "offsets", /*HasNUW=*/false, /*HasNSW=*/true);
+                    }
+                    offsets = builder.CreateAdd(offsets, lLaneConstants(scaled, i32), "offsets", /*HasNUW=*/false,
+                                                /*HasNSW=*/true);
+                    return finish(bits != 32, offsets, s, nullptr);
+                }
+            }
             const uint64_t h = lLargestHardwareScale(c);
             // 64-bit offsets: index * (c / h) + lanes / h, with the scale h.
             uint64_t scale = h;

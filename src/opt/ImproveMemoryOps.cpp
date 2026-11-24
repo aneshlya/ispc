@@ -1170,6 +1170,35 @@ static std::optional<MemoryPlan> lPlanLoadStore(const MemoryAccess &access) {
     }
 }
 
+/** The byte offsets of the lanes of a based form from its base, as its
+    lowering computes them: sext(offsets) * scale + sext(delta) at the width
+    of the base pointer. For 32-bit offsets with 64-bit pointers they are
+    computed again at 64 bits: the 32-bit full offsets of lPlanLoadStore()
+    may wrap where the addresses don't. Other offsets are returned as they
+    are. */
+static llvm::Value *lWidenFullOffsets(const MemoryAccess &access, llvm::Value *fullOffsets) {
+    llvm::CallInst *callInst = access.call;
+    const llvm::DataLayout &DL = callInst->getModule()->getDataLayout();
+    unsigned pointerBits = DL.getPointerSizeInBits(access.base()->getType()->getPointerAddressSpace());
+    if (access.offsetBits() == 0 || access.offsetBits() >= pointerBits) {
+        return fullOffsets;
+    }
+    llvm::FixedVectorType *wideType =
+        llvm::FixedVectorType::get(llvm::IntegerType::get(*g->ctx, pointerBits), access.laneCount());
+    llvm::IRBuilder<> builder(callInst);
+    llvm::Value *offsets = builder.CreateSExt(access.offsets(), wideType, "offsets_wide");
+    // The factored lowerings sign extend the scale; the hardware scale of the
+    // base-offset forms is 1, 2, 4 or 8.
+    llvm::ConstantInt *scale = llvm::cast<llvm::ConstantInt>(access.scale());
+    llvm::APInt wideScale = access.form() == MemoryOpForm::Factored ? scale->getValue().sext(pointerBits)
+                                                                    : scale->getValue().zext(pointerBits);
+    llvm::Value *wide = builder.CreateMul(offsets, llvm::ConstantInt::get(wideType, wideScale), "scaled_wide");
+    if (access.delta() != nullptr) {
+        wide = builder.CreateAdd(wide, builder.CreateSExt(access.delta(), wideType, "delta_wide"), "full_wide");
+    }
+    return wide;
+}
+
 /** Emits a Broadcast, Load, ReverseLoad, Store or ReverseStore plan of
     lPlanLoadStore() in place of the access. */
 static llvm::Instruction *lEmitLoadStore(const MemoryAccess &access, const MemoryPlan &plan) {
@@ -1178,7 +1207,7 @@ static llvm::Instruction *lEmitLoadStore(const MemoryAccess &access, const Memor
     // @__pseudo_gather_base_offsets32_i8(ptr, i32, <WIDTH x i32>, <WIDTH x MASK>)
     llvm::Type *baseType = LLVMTypes::Int8Type;
     llvm::Value *base = plan.base;
-    llvm::Value *fullOffsets = plan.offsets;
+    llvm::Value *fullOffsets = lWidenFullOffsets(access, plan.offsets);
     llvm::Value *mask = access.mask();
 
     SourcePos pos;

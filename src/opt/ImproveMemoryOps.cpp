@@ -347,7 +347,9 @@ static llvm::Value *lExtractOffsetVector248Scale(llvm::Value **vec, bool noWrap)
             // with nsw are looked through. A zext nneg is handled like a sext.
             scale = lExtractOffsetVector248Scale(&castOp, true);
         } else {
-            scale = lExtractOffsetVector248Scale(&castOp, noWrap);
+            // Another cast, like a truncation or a bitcast of a float, doesn't
+            // keep a factor of its operand.
+            return LLVMInt32(1);
         }
         if (scale == nullptr) {
             return nullptr;

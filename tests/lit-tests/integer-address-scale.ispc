@@ -1,8 +1,8 @@
 // Varying pointers made from integers: the based form takes a scale and 32-bit
 // offsets only where they are exact. A product of a narrow index is not split
 // across its sign extension unless it can't wrap, a 64-bit multiplier is not
-// truncated to its low bits, and a sum of two 32-bit values is not taken as a
-// 32-bit value.
+// truncated to its low bits, a sum of two 32-bit values is not taken as a
+// 32-bit value, and no scale is taken through another cast.
 
 // RUN: %{ispc} %s --target=avx2-i32x8 --addressing=32 --nowrap -O2 --dump-memory-plans -o %t.o 2>&1 | FileCheck %s
 
@@ -25,4 +25,10 @@ unmasked int wide_sum(uniform uintptr_t b[], int x, int y) {
 unmasked int wide_multiplier(uniform uintptr_t b[], int x) {
     uniform int *varying p = (uniform int *varying)(b[0] + 0x100000004ll * (int64)x);
     return *p;
+}
+
+// CHECK: integer-address-scale.ispc:[[#@LINE+3]]:{{.*}} -> gs-to-based: based __pseudo_gather_base_offsets64_i8 scale=1 offsets=i64
+// The float bits aren't 6 times anything.
+unmasked int8 float_bits(uniform uintptr_t b[], int x) {
+    return *((uniform int8 *varying)(b[0] + (int64)floatbits(x * 6)));
 }

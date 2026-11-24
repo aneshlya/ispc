@@ -2,8 +2,9 @@
 // offsets only where they are exact. A product of a narrow index is not split
 // across its sign extension unless it can't wrap, a 64-bit multiplier is not
 // truncated to its low bits, a sum of two 32-bit values is not taken as a
-// 32-bit value, no scale is taken through another cast, and a
-// constant is not split off across a sign extension of a sum that may wrap.
+// 32-bit value, no scale is taken through another cast, a constant is not
+// split off across a sign extension of a sum that may wrap, and a constant
+// part that doesn't fit in 32 bits is not truncated.
 
 // RUN: %{ispc} %s --target=avx2-i32x8 --addressing=32 --nowrap -O2 --dump-memory-plans -o %t.o 2>&1 | FileCheck %s
 
@@ -39,4 +40,10 @@ unmasked int8 float_bits(uniform uintptr_t b[], int x) {
 // FACT: integer-address-scale.ispc:[[#@LINE+2]]:{{.*}}#0 __pseudo_gather_i8 -> gs-to-based: based __pseudo_gather_factored_base_offsets64_i8 scale=1 offsets=i64 delta=const
 unmasked int8 narrow_sum(uniform uintptr_t b[], int x) {
     return *((uniform int8 *varying)(b[0] + (int64)(int8)(x + 1)));
+}
+
+// Lane 1's constant part is 2^32: the offsets stay 64-bit.
+// FACT: integer-address-scale.ispc:[[#@LINE+2]]:{{.*}}#0 __pseudo_gather_i8 -> gs-to-based: based __pseudo_gather_factored_base_offsets64_i8
+unmasked int8 high_constant(uniform uintptr_t b[], int x) {
+    return *((uniform int8 *varying)(b[0] + (int64)(int)(x + 1u) + ((int64)(programIndex & 1) << 32)));
 }

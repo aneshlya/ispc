@@ -1925,6 +1925,50 @@ static std::optional<MemoryPlan> lPlanMaskedLoad(const MemoryAccess &access) {
     return std::nullopt;
 }
 
+/** The vector of pointers that value is the lossless ptrtoint of, or nullptr:
+    of a ptrtoint, of a splat of the ptrtoint of a pointer (inserted before
+    insertBefore), or of a constant vector of ptrtoints. The frontend stores
+    varying pointers as integers through the masked stores of integers but
+    loads them as pointers; a plain store of the pointers lets the loads of
+    them be forwarded. */
+static llvm::Value *lPointersOfPtrToInt(llvm::Value *value, const llvm::DataLayout &DL,
+                                        llvm::Instruction *insertBefore) {
+    auto lossless = [&](llvm::Value *ptrs) {
+        return ptrs->getType()->isPtrOrPtrVectorTy() &&
+               DL.getTypeSizeInBits(ptrs->getType()) == DL.getTypeSizeInBits(value->getType());
+    };
+    if (llvm::Operator::getOpcode(value) == llvm::Instruction::PtrToInt) {
+        llvm::Value *ptrs = llvm::cast<llvm::Operator>(value)->getOperand(0);
+        return lossless(ptrs) ? ptrs : nullptr;
+    }
+    // InstructionSimplify moves the ptrtoint of a splat into it.
+    llvm::FixedVectorType *vt = llvm::dyn_cast<llvm::FixedVectorType>(value->getType());
+    llvm::Value *scalar = vt != nullptr && !llvm::isa<llvm::Constant>(value) ? llvm::getSplatValue(value) : nullptr;
+    if (scalar != nullptr && llvm::Operator::getOpcode(scalar) == llvm::Instruction::PtrToInt) {
+        llvm::Value *ptr = llvm::cast<llvm::Operator>(scalar)->getOperand(0);
+        if (!ptr->getType()->isPointerTy() || DL.getTypeSizeInBits(ptr->getType()) != vt->getScalarSizeInBits()) {
+            return nullptr;
+        }
+        llvm::IRBuilder<> builder(insertBefore);
+        return builder.CreateVectorSplat(vt->getNumElements(), ptr, value->getName() + "_ptrs");
+    }
+    llvm::ConstantVector *cv = llvm::dyn_cast<llvm::ConstantVector>(value);
+    if (cv == nullptr) {
+        return nullptr;
+    }
+    llvm::SmallVector<llvm::Constant *, ISPC_MAX_NVEC> ptrs;
+    for (llvm::Value *op : cv->operands()) {
+        llvm::ConstantExpr *ce = llvm::dyn_cast<llvm::ConstantExpr>(op);
+        if (ce == nullptr || ce->getOpcode() != llvm::Instruction::PtrToInt ||
+            (!ptrs.empty() && ce->getOperand(0)->getType() != ptrs[0]->getType())) {
+            return nullptr;
+        }
+        ptrs.push_back(ce->getOperand(0));
+    }
+    llvm::Constant *vec = llvm::ConstantVector::get(ptrs);
+    return lossless(vec) ? vec : nullptr;
+}
+
 /** Emits an Unmasked or Removed plan of a masked load or store. iter points
     to the call. */
 static llvm::Value *lEmitUnmasked(const MemoryAccess &access, const MemoryPlan &plan, llvm::BasicBlock::iterator iter) {
@@ -1946,8 +1990,12 @@ static llvm::Value *lEmitUnmasked(const MemoryAccess &access, const MemoryPlan &
         llvm::Value *lvalue = new llvm::BitCastInst(plan.base, LLVMTypes::PtrType, "lvalue_to_ptr_type",
                                                     ISPC_INSERTION_POINT_INSTRUCTION(callInst));
         LLVMCopyMetadata(lvalue, callInst);
-        llvm::Instruction *store = new llvm::StoreInst(access.value(), lvalue, false /* not volatile */,
-                                                       llvm::MaybeAlign(plan.align).valueOrOne());
+        llvm::Value *value = access.value();
+        if (llvm::Value *ptrs = lPointersOfPtrToInt(value, callInst->getModule()->getDataLayout(), callInst)) {
+            value = ptrs;
+        }
+        llvm::Instruction *store =
+            new llvm::StoreInst(value, lvalue, false /* not volatile */, llvm::MaybeAlign(plan.align).valueOrOne());
         LLVMCopyMetadata(store, callInst);
         llvm::ReplaceInstWithInst(callInst, store);
         return store;

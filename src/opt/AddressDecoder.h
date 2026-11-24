@@ -140,9 +140,9 @@ struct AddressDecode {
     are a valid refinement. */
 std::optional<AddressDecode> DecodeVaryingAddress(llvm::Value *ptrs, const llvm::DataLayout &DL);
 
-/** The vector of pointers that the integer addresses of a General access
-    were converted from: a ptrtoint to the pointer width, from an address
-    space that is the same memory as the default one; nullptr otherwise. */
+/** The addresses of a General access if they are a vector of pointers in an
+    address space that is the same memory as the default one; nullptr
+    otherwise. */
 llvm::Value *GetPointerAddresses(llvm::Value *addresses, const llvm::DataLayout &DL);
 
 } // namespace ispc

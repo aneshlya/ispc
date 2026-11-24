@@ -672,19 +672,14 @@ std::optional<AddressDecode> DecodeVaryingAddress(llvm::Value *ptrs, const llvm:
 }
 
 llvm::Value *GetPointerAddresses(llvm::Value *addresses, const llvm::DataLayout &DL) {
+    // The general operations take the pointers in the default address
+    // space. Pointers of another space that is the same memory (a no-op cast
+    // to it) describe the access too: not, for example, the FS-relative
+    // space 257 on x86.
     llvm::Type *t = addresses->getType();
-    if (llvm::PtrToIntOperator *p2i = llvm::dyn_cast<llvm::PtrToIntOperator>(addresses)) {
-        llvm::Value *ptrs = p2i->getPointerOperand();
-        // A ptrtoint that truncates the pointers has other values. The
-        // integers are used as addresses in the default address space, so
-        // the pointers describe the access only if their space is the same
-        // memory (a no-op cast to it): not, for example, the FS-relative
-        // space 257 on x86.
-        unsigned as = ptrs->getType()->isVectorTy() ? ptrs->getType()->getPointerAddressSpace() : 0;
-        if (ptrs->getType()->isVectorTy() && t->getScalarSizeInBits() == DL.getPointerSizeInBits(as) &&
-            lIsNoopAddrSpaceCast(as, 0, DL)) {
-            return ptrs;
-        }
+    if (t->isVectorTy() && t->getScalarType()->isPointerTy() &&
+        lIsNoopAddrSpaceCast(t->getPointerAddressSpace(), 0, DL)) {
+        return addresses;
     }
     return nullptr;
 }

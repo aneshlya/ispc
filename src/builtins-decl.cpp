@@ -175,20 +175,13 @@ DECL_BUILTIN_NAME(__prefetch_write_uniform_3);
 DECL_BUILTIN_NAME(__prefetch_write_varying_1);
 DECL_BUILTIN_NAME(__prefetch_write_varying_2);
 DECL_BUILTIN_NAME(__prefetch_write_varying_3);
-DECL_BUILTIN_NAME(__pseudo_gather32_double);
-DECL_BUILTIN_NAME(__pseudo_gather32_float);
-DECL_BUILTIN_NAME(__pseudo_gather32_half);
-DECL_BUILTIN_NAME(__pseudo_gather32_i16);
-DECL_BUILTIN_NAME(__pseudo_gather32_i32);
-DECL_BUILTIN_NAME(__pseudo_gather32_i64);
-DECL_BUILTIN_NAME(__pseudo_gather32_i8);
-DECL_BUILTIN_NAME(__pseudo_gather64_double);
-DECL_BUILTIN_NAME(__pseudo_gather64_float);
-DECL_BUILTIN_NAME(__pseudo_gather64_half);
-DECL_BUILTIN_NAME(__pseudo_gather64_i16);
-DECL_BUILTIN_NAME(__pseudo_gather64_i32);
-DECL_BUILTIN_NAME(__pseudo_gather64_i64);
-DECL_BUILTIN_NAME(__pseudo_gather64_i8);
+DECL_BUILTIN_NAME(__pseudo_gather_double);
+DECL_BUILTIN_NAME(__pseudo_gather_float);
+DECL_BUILTIN_NAME(__pseudo_gather_half);
+DECL_BUILTIN_NAME(__pseudo_gather_i16);
+DECL_BUILTIN_NAME(__pseudo_gather_i32);
+DECL_BUILTIN_NAME(__pseudo_gather_i64);
+DECL_BUILTIN_NAME(__pseudo_gather_i8);
 DECL_BUILTIN_NAME(__pseudo_gather_base_offsets32_double);
 DECL_BUILTIN_NAME(__pseudo_gather_base_offsets32_float);
 DECL_BUILTIN_NAME(__pseudo_gather_base_offsets32_half);
@@ -231,20 +224,13 @@ DECL_BUILTIN_NAME(__pseudo_prefetch_read_varying_nt);
 DECL_BUILTIN_NAME(__pseudo_prefetch_write_varying_1);
 DECL_BUILTIN_NAME(__pseudo_prefetch_write_varying_2);
 DECL_BUILTIN_NAME(__pseudo_prefetch_write_varying_3);
-DECL_BUILTIN_NAME(__pseudo_scatter32_double);
-DECL_BUILTIN_NAME(__pseudo_scatter32_float);
-DECL_BUILTIN_NAME(__pseudo_scatter32_half);
-DECL_BUILTIN_NAME(__pseudo_scatter32_i16);
-DECL_BUILTIN_NAME(__pseudo_scatter32_i32);
-DECL_BUILTIN_NAME(__pseudo_scatter32_i64);
-DECL_BUILTIN_NAME(__pseudo_scatter32_i8);
-DECL_BUILTIN_NAME(__pseudo_scatter64_double);
-DECL_BUILTIN_NAME(__pseudo_scatter64_float);
-DECL_BUILTIN_NAME(__pseudo_scatter64_half);
-DECL_BUILTIN_NAME(__pseudo_scatter64_i16);
-DECL_BUILTIN_NAME(__pseudo_scatter64_i32);
-DECL_BUILTIN_NAME(__pseudo_scatter64_i64);
-DECL_BUILTIN_NAME(__pseudo_scatter64_i8);
+DECL_BUILTIN_NAME(__pseudo_scatter_double);
+DECL_BUILTIN_NAME(__pseudo_scatter_float);
+DECL_BUILTIN_NAME(__pseudo_scatter_half);
+DECL_BUILTIN_NAME(__pseudo_scatter_i16);
+DECL_BUILTIN_NAME(__pseudo_scatter_i32);
+DECL_BUILTIN_NAME(__pseudo_scatter_i64);
+DECL_BUILTIN_NAME(__pseudo_scatter_i8);
 DECL_BUILTIN_NAME(__pseudo_scatter_base_offsets32_double);
 DECL_BUILTIN_NAME(__pseudo_scatter_base_offsets32_float);
 DECL_BUILTIN_NAME(__pseudo_scatter_base_offsets32_half);
@@ -380,8 +366,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_DOUBLE,
         {
-            __pseudo_gather64_double,
-            __pseudo_gather32_double,
+            __pseudo_gather_double,
             __pseudo_gather_base_offsets64_double,
             __pseudo_gather_factored_base_offsets64_double,
             __pseudo_gather_base_offsets32_double,
@@ -401,8 +386,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_FLOAT,
         {
-            __pseudo_gather64_float,
-            __pseudo_gather32_float,
+            __pseudo_gather_float,
             __pseudo_gather_base_offsets64_float,
             __pseudo_gather_factored_base_offsets64_float,
             __pseudo_gather_base_offsets32_float,
@@ -422,8 +406,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_HALF,
         {
-            __pseudo_gather64_half,
-            __pseudo_gather32_half,
+            __pseudo_gather_half,
             __pseudo_gather_base_offsets64_half,
             __pseudo_gather_factored_base_offsets64_half,
             __pseudo_gather_base_offsets32_half,
@@ -443,8 +426,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_I16,
         {
-            __pseudo_gather64_i16,
-            __pseudo_gather32_i16,
+            __pseudo_gather_i16,
             __pseudo_gather_base_offsets64_i16,
             __pseudo_gather_factored_base_offsets64_i16,
             __pseudo_gather_base_offsets32_i16,
@@ -464,8 +446,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_I32,
         {
-            __pseudo_gather64_i32,
-            __pseudo_gather32_i32,
+            __pseudo_gather_i32,
             __pseudo_gather_base_offsets64_i32,
             __pseudo_gather_factored_base_offsets64_i32,
             __pseudo_gather_base_offsets32_i32,
@@ -485,8 +466,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_I64,
         {
-            __pseudo_gather64_i64,
-            __pseudo_gather32_i64,
+            __pseudo_gather_i64,
             __pseudo_gather_base_offsets64_i64,
             __pseudo_gather_factored_base_offsets64_i64,
             __pseudo_gather_base_offsets32_i64,
@@ -506,8 +486,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::GATHER_I8,
         {
-            __pseudo_gather64_i8,
-            __pseudo_gather32_i8,
+            __pseudo_gather_i8,
             __pseudo_gather_base_offsets64_i8,
             __pseudo_gather_factored_base_offsets64_i8,
             __pseudo_gather_base_offsets32_i8,
@@ -551,8 +530,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_DOUBLE,
         {
-            __pseudo_scatter64_double,
-            __pseudo_scatter32_double,
+            __pseudo_scatter_double,
             __pseudo_scatter_base_offsets64_double,
             __pseudo_scatter_factored_base_offsets64_double,
             __pseudo_scatter_base_offsets32_double,
@@ -573,8 +551,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_FLOAT,
         {
-            __pseudo_scatter64_float,
-            __pseudo_scatter32_float,
+            __pseudo_scatter_float,
             __pseudo_scatter_base_offsets64_float,
             __pseudo_scatter_factored_base_offsets64_float,
             __pseudo_scatter_base_offsets32_float,
@@ -595,8 +572,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_HALF,
         {
-            __pseudo_scatter64_half,
-            __pseudo_scatter32_half,
+            __pseudo_scatter_half,
             __pseudo_scatter_base_offsets64_half,
             __pseudo_scatter_factored_base_offsets64_half,
             __pseudo_scatter_base_offsets32_half,
@@ -617,8 +593,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_I16,
         {
-            __pseudo_scatter64_i16,
-            __pseudo_scatter32_i16,
+            __pseudo_scatter_i16,
             __pseudo_scatter_base_offsets64_i16,
             __pseudo_scatter_factored_base_offsets64_i16,
             __pseudo_scatter_base_offsets32_i16,
@@ -639,8 +614,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_I32,
         {
-            __pseudo_scatter64_i32,
-            __pseudo_scatter32_i32,
+            __pseudo_scatter_i32,
             __pseudo_scatter_base_offsets64_i32,
             __pseudo_scatter_factored_base_offsets64_i32,
             __pseudo_scatter_base_offsets32_i32,
@@ -661,8 +635,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_I64,
         {
-            __pseudo_scatter64_i64,
-            __pseudo_scatter32_i64,
+            __pseudo_scatter_i64,
             __pseudo_scatter_base_offsets64_i64,
             __pseudo_scatter_factored_base_offsets64_i64,
             __pseudo_scatter_base_offsets32_i64,
@@ -683,8 +656,7 @@ std::unordered_map<PersistentGroup, std::vector<const char *>> persistentGroups 
     {
         PersistentGroup::SCATTER_I8,
         {
-            __pseudo_scatter64_i8,
-            __pseudo_scatter32_i8,
+            __pseudo_scatter_i8,
             __pseudo_scatter_base_offsets64_i8,
             __pseudo_scatter_factored_base_offsets64_i8,
             __pseudo_scatter_base_offsets32_i8,

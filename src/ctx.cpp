@@ -4337,18 +4337,14 @@ void FunctionEmitContext::SyncInst() {
     SetCurrentBasicBlock(bPostSync);
 }
 
-/** When we gathering from or scattering to a varying atomic type, we need
-    to add an appropriate offset to the final address for each lane right
-    before we use it.  Given a varying pointer we're about to use and its
-    type, this function determines whether these offsets are needed and
-    returns an updated pointer that incorporates these offsets if needed.
- */
 /** ptr + <0, 1, ...> * laneBytes as one GEP, when ptr is a GEP of the form that
     applyVaryingGEP() makes with 32-bit addressing on a 64-bit target,
-    gep [h x i8], base, sext(x) with an i32 x, and no other use: then
-    gep [g x i8], base, sext(x * (h / g) + <0, 1, ...> * (laneBytes / g)),
-    computed at 32 bits with nsw, g the largest of 8, 4, 2, 1 that divides h
-    and laneBytes. nullptr otherwise. */
+    gep [h x i8], base, sext(x) with an i32 x, or a constant member offset
+    gep i8, (gep [h x i8], base, sext(x)), K added to it, and no other use:
+    then gep [g x i8], base, sext(x * (h / g) + (K + <0, 1, ...> * laneBytes) / g),
+    computed at 32 bits with nsw, g the largest of 8, 4, 2, 1 that divides h,
+    K and laneBytes. 32-bit addressing computes the whole address of the
+    element of the lane at 32 bits. nullptr otherwise. */
 llvm::Value *FunctionEmitContext::FoldLaneOffsets(llvm::Value *ptr, uint64_t laneBytes) {
     FunctionEmitContext *ctx = this;
     if (g->target->is32Bit() || !g->opt.force32BitAddressing || g->wrapSignedInt) {
@@ -4358,15 +4354,37 @@ llvm::Value *FunctionEmitContext::FoldLaneOffsets(llvm::Value *ptr, uint64_t lan
     if (gep == nullptr || !gep->use_empty() || gep->getNumIndices() != 1 || gep->getParent() == nullptr) {
         return nullptr;
     }
+    // A constant member offset, as AddElementOffset() adds it.
+    uint64_t memberBytes = 0;
+    llvm::GetElementPtrInst *member = nullptr;
+    llvm::ConstantInt *k = llvm::dyn_cast<llvm::ConstantInt>(gep->getOperand(1));
+    if (k != nullptr && gep->getSourceElementType() == LLVMTypes::Int8Type) {
+        llvm::GetElementPtrInst *inner = llvm::dyn_cast<llvm::GetElementPtrInst>(gep->getPointerOperand());
+        if (inner == nullptr || !inner->hasOneUse() || inner->getNumIndices() != 1 || k->isNegative() ||
+            k->getZExtValue() > (uint64_t)INT32_MAX) {
+            return nullptr;
+        }
+        memberBytes = k->getZExtValue();
+        member = gep;
+        gep = inner;
+    }
     llvm::SExtInst *sext = llvm::dyn_cast<llvm::SExtInst>(gep->getOperand(1));
     if (sext == nullptr || !sext->getSrcTy()->getScalarType()->isIntegerTy(32)) {
         return nullptr;
     }
     const llvm::DataLayout *DL = g->target->getDataLayout();
     uint64_t h = DL->getTypeAllocSize(gep->getSourceElementType()).getFixedValue();
-    uint64_t gcd = std::gcd(h, laneBytes);
+    uint64_t gcd = std::gcd(std::gcd(h, laneBytes), memberBytes);
     uint64_t step = gcd % 8 == 0 ? 8 : gcd % 4 == 0 ? 4 : gcd % 2 == 0 ? 2 : 1;
     int width = g->target->getVectorWidth();
+    llvm::SmallVector<llvm::Constant *, ISPC_MAX_NVEC> lanes;
+    for (int i = 0; i < width; ++i) {
+        uint64_t laneOffset = memberBytes + i * laneBytes;
+        if (laneOffset > (uint64_t)INT32_MAX) {
+            return nullptr;
+        }
+        lanes.push_back(LLVMInt32((int32_t)(laneOffset / step)));
+    }
     llvm::Value *x = sext->getOperand(0);
     if (!x->getType()->isVectorTy()) {
         x = ctx->SmearUniform(x, "lane_index");
@@ -4374,10 +4392,6 @@ llvm::Value *FunctionEmitContext::FoldLaneOffsets(llvm::Value *ptr, uint64_t lan
     if (h != step) {
         x = ctx->BinaryOperator(llvm::Instruction::Mul, x, LLVMInt32Vector((int32_t)(h / step)), nullptr,
                                 WrapSemantics::NSW, "lane_index");
-    }
-    llvm::SmallVector<llvm::Constant *, ISPC_MAX_NVEC> lanes;
-    for (int i = 0; i < width; ++i) {
-        lanes.push_back(LLVMInt32((int32_t)(i * (laneBytes / step))));
     }
     x = ctx->BinaryOperator(llvm::Instruction::Add, x, llvm::ConstantVector::get(lanes), nullptr, WrapSemantics::NSW,
                             "lane_index");
@@ -4387,9 +4401,18 @@ llvm::Value *FunctionEmitContext::FoldLaneOffsets(llvm::Value *ptr, uint64_t lan
         llvm::GetElementPtrInst::Create(elementType, gep->getPointerOperand(), {index},
                                         llvm::Twine(gep->getName()) + "_lanes", ctx->GetCurrentBasicBlock());
     ctx->AddDebugPos(folded);
+    if (member != nullptr) {
+        member->eraseFromParent();
+    }
     return folded;
 }
 
+/** When we gathering from or scattering to a varying atomic type, we need
+    to add an appropriate offset to the final address for each lane right
+    before we use it.  Given a varying pointer we're about to use and its
+    type, this function determines whether these offsets are needed and
+    returns an updated pointer that incorporates these offsets if needed.
+ */
 llvm::Value *FunctionEmitContext::addVaryingOffsetsIfNeeded(llvm::Value *ptr, const Type *ptrType) {
     // This should only be called for varying pointers
     const PointerType *pt = CastType<PointerType>(ptrType);

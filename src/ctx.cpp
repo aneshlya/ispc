@@ -2038,8 +2038,10 @@ llvm::Value *FunctionEmitContext::IntToPtrInst(llvm::Value *value, llvm::Type *t
     if (fromType == toType) {
         return value;
     }
-    if (toTypePtrVector && fromType->isVectorTy() && fromType->getScalarType()->isPointerTy()) {
-        // Between vectors of pointers of different address spaces.
+    if (fromType->isPtrOrPtrVectorTy() && toType->isPtrOrPtrVectorTy() &&
+        fromType->isVectorTy() == toType->isVectorTy()) {
+        // Between pointers, or vectors of pointers, of different address
+        // spaces.
         return CastInst(llvm::Instruction::AddrSpaceCast, value, toType, name);
     }
 
@@ -2341,8 +2343,8 @@ const PointerType *FunctionEmitContext::RegularizePointer(const Type *ptrRefType
     // The pointer or reference may have been created when its target was a
     // forward declared struct that has been defined since.
     ptrRefType = ResolveForwardDeclaredStruct(ptrRefType);
-    if (CastType<ReferenceType>(ptrRefType) != nullptr) {
-        return PointerType::GetUniform(ptrRefType->GetReferenceTarget());
+    if (const ReferenceType *rt = CastType<ReferenceType>(ptrRefType)) {
+        return PointerType::GetUniform(ptrRefType->GetReferenceTarget())->GetWithAddrSpace(rt->GetAddressSpace());
     } else {
         return CastType<PointerType>(ptrRefType);
     }

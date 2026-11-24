@@ -42,3 +42,8 @@ uniform int8 *uniform func_4(ATTRN(3) uniform int16 *uniform x) { return x; }
 
 // CHECK: Error: Can't convert from reference type "uniform int8 addrspace(3) &" to incompatible reference type "uniform int8 &" for return statement.
 uniform int8 &func_5(ATTRN(3) uniform int8 &x) { return x; }
+
+// Adding const to the pointee doesn't make a conversion between address
+// spaces valid, also for varying pointers.
+// CHECK: Error: Can't convert between pointer types with different address spaces "uniform int32 addrspace(1) * varying" and "const uniform int32 * varying" for initializer.
+void func_6(ATTR uniform int *uniform p) { const uniform int *varying q = &p[programIndex]; }

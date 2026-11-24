@@ -16,3 +16,15 @@ export void f(uniform int a[], uniform int o[]) {
     uniform int *varying p = (uniform int *varying)((uniform uintptr_t)a + 4 * (uintptr_t)programIndex);
     o[programIndex] = *p;
 }
+
+// The same with a global: LLVM folds the lanes to constant expressions.
+uniform int ga[8];
+// CHECK-LABEL: global___
+// CHECK-NOT: gather
+// CHECK: vmovups
+// CHECK-NOT: gather
+// CHECK: ret
+export void global(uniform int o[]) {
+    uniform int *varying p = (uniform int *varying)((uniform uintptr_t)&ga[0] + 4 * (uintptr_t)programIndex);
+    o[programIndex] = *p;
+}

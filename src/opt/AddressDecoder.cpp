@@ -551,6 +551,41 @@ struct Decoder {
         return true;
     }
 
+    /** For inttoptr(ptrtoint g + c) or inttoptr(ptrtoint g), a pointer
+        made from the integer of a global and a constant, the global with c
+        added to offset; v otherwise. Constant offsets don't take a lane to
+        another object in a valid program, so the global is the base. */
+    const llvm::Value *intToPtrOfGlobal(const llvm::Value *v, llvm::APInt &offset) {
+        const llvm::ConstantExpr *i2p = llvm::dyn_cast<llvm::ConstantExpr>(v);
+        if (i2p == nullptr || i2p->getOpcode() != llvm::Instruction::IntToPtr) {
+            return v;
+        }
+        const llvm::Constant *integer = i2p->getOperand(0);
+        llvm::APInt add(indexBits, 0);
+        const llvm::ConstantExpr *sum = llvm::dyn_cast<llvm::ConstantExpr>(integer);
+        if (sum != nullptr && sum->getOpcode() == llvm::Instruction::Add) {
+            const llvm::ConstantInt *c = llvm::dyn_cast<llvm::ConstantInt>(sum->getOperand(1));
+            if (c == nullptr) {
+                return v;
+            }
+            add = c->getValue().sextOrTrunc(indexBits);
+            integer = sum->getOperand(0);
+        }
+        const llvm::ConstantExpr *p2i = llvm::dyn_cast<llvm::ConstantExpr>(integer);
+        if (p2i == nullptr || p2i->getOpcode() != llvm::Instruction::PtrToInt ||
+            p2i->getOperand(0)->getType() != v->getType() ||
+            integer->getType()->getScalarSizeInBits() != DL->getPointerTypeSizeInBits(v->getType())) {
+            return v;
+        }
+        llvm::APInt inner(indexBits, 0);
+        const llvm::Value *global = lStripConstantOffsets(p2i->getOperand(0), *DL, inner);
+        if (global == nullptr || !llvm::isa<llvm::GlobalValue>(global)) {
+            return v;
+        }
+        offset += inner + add;
+        return global;
+    }
+
     /** A constant vector whose lanes are pointers into one global, with
         constant offsets. */
     bool constantVector(llvm::Constant *c) {
@@ -566,6 +601,7 @@ struct Decoder {
             if (laneBase == nullptr) {
                 return false;
             }
+            laneBase = intToPtrOfGlobal(laneBase, offset);
             if (base == nullptr) {
                 base = laneBase;
             } else if (laneBase != base) {

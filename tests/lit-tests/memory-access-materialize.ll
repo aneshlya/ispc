@@ -177,11 +177,12 @@ define <4 x float> @constant_lanes_plus(<4 x i64> %extra, <4 x i32> %mask) {
   ret <4 x float> %v
 }
 
-; Linear displacements alone become a masked load.
+; Linear displacements alone become a masked load: the constant offsets keep
+; every lane in @table.
 ; CHECK-LABEL: define <4 x float> @constant_lanes_only(
-; CHECK: call <4 x float> @__pseudo_gather_{{float|i32}}(
-; CHECK-NOT: base_offsets
-; CHECK: ret <4 x float>
+; CHECK: [[PTR:%.*]] = getelementptr i8, ptr @table, i64 0
+; CHECK-NEXT: [[V:%.*]] = call <4 x float> @__masked_load_float(ptr [[PTR]], <4 x i32> %mask)
+; CHECK-NEXT: ret <4 x float> [[V]]
 define <4 x float> @constant_lanes_only(<4 x i32> %mask) {
   %v = call <4 x float> @__pseudo_gather_float(<4 x ptr> inttoptr (<4 x i64> <i64 ptrtoint (ptr @table to i64), i64 add (i64 ptrtoint (ptr @table to i64), i64 4), i64 add (i64 ptrtoint (ptr @table to i64), i64 8), i64 add (i64 ptrtoint (ptr @table to i64), i64 12)> to <4 x ptr>), <4 x i32> %mask)
   ret <4 x float> %v

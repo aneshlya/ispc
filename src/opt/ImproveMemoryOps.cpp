@@ -57,6 +57,8 @@ static bool lSplitIsNUW(llvm::Value *vec) {
     Finally, if there aren't any constant (or, respectivaly, variable)
     components, the corresponding return value may be set to nullptr.
  */
+static bool lSplitIsNSW(llvm::Value *vec);
+
 static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, llvm::Value **variableOffset,
                                    llvm::Instruction *insertBefore) {
     if (llvm::isa<llvm::ConstantVector>(vec) || llvm::isa<llvm::ConstantDataVector>(vec) ||
@@ -83,6 +85,16 @@ static void lExtractConstantOffset(llvm::Value *vec, llvm::Value **constOffset, 
                 *variableOffset = vec;
                 return;
             }
+        }
+        // Likewise sext(c + v) is sext(c) + sext(v) only if c + v doesn't wrap
+        // as a signed value: (int8)(x + 1) for x = 127 is -128, not 128. And
+        // a cast other than an extension or a truncation doesn't keep a sum.
+        if ((opcode == llvm::Instruction::SExt && !lSplitIsNSW(cast->getOperand(0))) ||
+            (opcode != llvm::Instruction::SExt && opcode != llvm::Instruction::ZExt &&
+             opcode != llvm::Instruction::Trunc)) {
+            *constOffset = nullptr;
+            *variableOffset = vec;
+            return;
         }
 
         // Check the cast target.

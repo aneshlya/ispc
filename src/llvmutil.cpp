@@ -1465,6 +1465,12 @@ static bool lVectorIsLinear(llvm::Value *v, int vectorLength, int stride, std::v
 
     llvm::CastInst *ci = llvm::dyn_cast<llvm::CastInst>(v);
     if (ci != nullptr) {
+        // An integer cast keeps the sequence; a conversion through floating
+        // point may round it, like (int)(float16)(b + programIndex).
+        if (ci->getOpcode() != llvm::Instruction::SExt && ci->getOpcode() != llvm::Instruction::ZExt &&
+            ci->getOpcode() != llvm::Instruction::Trunc) {
+            return false;
+        }
         return lVectorIsLinear(ci->getOperand(0), vectorLength, stride, seenPhis);
     }
 

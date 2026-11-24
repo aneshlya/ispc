@@ -1173,8 +1173,17 @@ static bool lSplitIsNSW(llvm::Value *vec) {
         return true;
     }
     switch (bop->getOpcode()) {
-    case llvm::Instruction::Add:
-        return bop->hasNoSignedWrap() && lSplitIsNSW(bop->getOperand(0)) && lSplitIsNSW(bop->getOperand(1));
+    case llvm::Instruction::Add: {
+        // Splitting (v0 + c) + v1 makes the new sum v0 + v1, which may wrap
+        // where the original sums don't (int8 (-100 + 50) + -70). With two
+        // variable operands, neither may have a constant addend.
+        llvm::Value *op0 = bop->getOperand(0), *op1 = bop->getOperand(1);
+        const bool twoVariable = !llvm::isa<llvm::Constant>(op0) && !llvm::isa<llvm::Constant>(op1);
+        if (twoVariable && (lHasConstantAddend(op0) || lHasConstantAddend(op1))) {
+            return false;
+        }
+        return bop->hasNoSignedWrap() && lSplitIsNSW(op0) && lSplitIsNSW(op1);
+    }
     case llvm::Instruction::Shl:
     case llvm::Instruction::Mul:
         // A product is split by distributing it over the parts of its

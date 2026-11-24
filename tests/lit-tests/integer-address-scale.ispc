@@ -3,8 +3,9 @@
 // across its sign extension unless it can't wrap, a 64-bit multiplier is not
 // truncated to its low bits, a sum of two 32-bit values is not taken as a
 // 32-bit value, no scale is taken through another cast, a constant is not
-// split off across a sign extension of a sum that may wrap or of a product of
-// sums, and a constant part that doesn't fit in 32 bits is not truncated.
+// split off across a sign extension of a sum that may wrap, of a product of
+// sums or of a sum that regrouping makes wrap, and a constant part that
+// doesn't fit in 32 bits is not truncated.
 
 // RUN: %{ispc} %s --target=avx2-i32x8 --addressing=32 --nowrap -O2 --dump-memory-plans -o %t.o 2>&1 | FileCheck %s
 
@@ -54,4 +55,10 @@ unmasked int8 high_constant(uniform uintptr_t b[], int x) {
 unmasked int8 narrow_product_of_sums(uniform uintptr_t b[], int8 x, int8 y) {
     int8 i = (x + (int8)1) * (y + (int8)1);
     return *((uniform int8 *varying)(b[0] + (int64)i));
+}
+
+// (x + 50) + y doesn't wrap where x + y may: no constant is split off.
+// FACT: integer-address-scale.ispc:[[#@LINE+2]]:{{.*}}#0 __pseudo_gather_i8 -> gs-to-based: based __pseudo_gather_factored_base_offsets64_i8 scale=1 offsets=i64 delta=const
+unmasked int8 regrouped_sum(uniform uintptr_t b[], int8 x, int8 y) {
+    return *((uniform int8 *varying)(b[0] + (int64)((x + (int8)50) + y)));
 }

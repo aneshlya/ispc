@@ -1130,6 +1130,34 @@ static std::optional<MemoryPlan> lPlanBasedForm(const MemoryAccess &access) {
     return plan;
 }
 
+/** True when v, not itself a constant, has a constant addend that
+    lExtractConstantOffset() would split off: a sum, or a product or cast of
+    one, with a constant somewhere in it. */
+static bool lHasConstantAddend(llvm::Value *v, int depth = 0) {
+    if (llvm::isa<llvm::Constant>(v) || depth > 8) {
+        return depth > 8;
+    }
+    if (llvm::CastInst *cast = llvm::dyn_cast<llvm::CastInst>(v)) {
+        return lHasConstantAddend(cast->getOperand(0), depth + 1);
+    }
+    llvm::BinaryOperator *bop = llvm::dyn_cast<llvm::BinaryOperator>(v);
+    if (bop == nullptr) {
+        return false;
+    }
+    const bool add = bop->getOpcode() == llvm::Instruction::Add || bop->getOpcode() == llvm::Instruction::Sub ||
+                     IsOrEquivalentToAdd(bop);
+    const bool product = bop->getOpcode() == llvm::Instruction::Mul || bop->getOpcode() == llvm::Instruction::Shl;
+    if (!add && !product) {
+        return false;
+    }
+    for (llvm::Value *op : bop->operands()) {
+        if ((add && llvm::isa<llvm::Constant>(op)) || lHasConstantAddend(op, depth + 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** True when no add, shl or mul that lExtractConstantOffset() splits vec at
     may wrap as a signed value: then sext(c + v) is sext(c) + sext(v). Casts
     are not looked through. */
@@ -1146,9 +1174,15 @@ static bool lSplitIsNSW(llvm::Value *vec) {
     }
     switch (bop->getOpcode()) {
     case llvm::Instruction::Add:
+        return bop->hasNoSignedWrap() && lSplitIsNSW(bop->getOperand(0)) && lSplitIsNSW(bop->getOperand(1));
     case llvm::Instruction::Shl:
     case llvm::Instruction::Mul:
-        return bop->hasNoSignedWrap() && lSplitIsNSW(bop->getOperand(0)) && lSplitIsNSW(bop->getOperand(1));
+        // A product is split by distributing it over the parts of its
+        // operands: (c + v) * k is c * k + v * k, and v * k may wrap where the
+        // product doesn't (int8 (-65 + 1) * 2). Only a product of operands
+        // without a constant addend is split.
+        return bop->hasNoSignedWrap() && !lHasConstantAddend(bop->getOperand(0)) &&
+               !lHasConstantAddend(bop->getOperand(1));
     default:
         return !IsOrEquivalentToAdd(bop) || (lSplitIsNSW(bop->getOperand(0)) && lSplitIsNSW(bop->getOperand(1)));
     }
